@@ -1,7 +1,9 @@
 package config
 
-import(
+import (
 	"fmt"
+	"os"
+	"strings"
 	"testing"
 
 	. "github.com/DigiStratum/GoLib/Testing"
@@ -42,7 +44,7 @@ func TestThat_Config_MergeConfig_AddsSome_WhenProvidedPopulatedConfig(t *testing
 	sut.MergeConfig(mergeCfg)
 
 	// Verify
-	ExpectInt(numKeys + 1, sut.Size(), t)
+	ExpectInt(numKeys+1, sut.Size(), t)
 }
 
 func TestThat_Config_GetSubsetConfig_ReturnsPopulatedConfig_WhenProvidedGoodPrefix(t *testing.T) {
@@ -135,6 +137,45 @@ func TestThat_Config_DereferenceString_SubstitutesValues_WhenProvidedStringWithK
 	ExpectString("--v1--v2--", *res, t)
 }
 
+func TestThat_Config_DereferenceString_SubstitutesEnvironmentVariables(t *testing.T) {
+	const missingName = "GOLIB_CONFIG_TEST_MISSING_ENV"
+	oldValue, wasSet := os.LookupEnv(missingName)
+	if err := os.Unsetenv(missingName); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if wasSet {
+			if err := os.Setenv(missingName, oldValue); err != nil {
+				t.Error(err)
+			}
+		} else if err := os.Unsetenv(missingName); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Setenv("GOLIB_CONFIG_TEST_ENV", "environment")
+	t.Setenv("GOLIB_CONFIG_TEST_EMPTY_ENV", "")
+
+	sut := NewConfig()
+	sut.Set("key", "config")
+	res := sut.DereferenceString("%key%-$GOLIB_CONFIG_TEST_ENV$-$GOLIB_CONFIG_TEST_EMPTY_ENV$-$" + missingName + "$")
+
+	ExpectString("config-environment--$"+missingName+"$", *res, t)
+}
+
+func TestThat_Config_DereferenceString_LimitsEnvironmentSubstitutionByRunePosition(t *testing.T) {
+	const envName = "GOLIB_CONFIG_TEST_LIMIT_ENV"
+	t.Setenv(envName, "expanded")
+
+	token := "$" + envName + "$"
+	withinLimit := strings.Repeat("x", MAX_CONFIG_VALUE_LEN-len(token)) + token
+	res := dereferenceEnvironmentVariables(withinLimit)
+	ExpectString(strings.Repeat("x", MAX_CONFIG_VALUE_LEN-len(token))+"expanded", res, t)
+
+	beyondLimit := strings.Repeat("é", MAX_CONFIG_VALUE_LEN) + token
+	res = dereferenceEnvironmentVariables(beyondLimit)
+	ExpectString(beyondLimit, res, t)
+}
+
 func TestThat_Config_Dereference_SubstitutesValuesInOurConfig_WhenProvidedReferenceConfigWithMatchingKeys(t *testing.T) {
 	// Setup
 	sut := NewConfig()
@@ -213,7 +254,7 @@ func TestThat_Config_DereferenceAll_SubstitutesValuesInOurConfig_WhenProvidedRef
 	res := sut.DereferenceAll(ref1, ref2)
 
 	// Verify
-	ExpectInt(numKeys * 2, res, t)
+	ExpectInt(numKeys*2, res, t)
 	for k := 0; k < numKeys; k++ {
 		key := sut.Get(fmt.Sprintf("key1%d", k))
 		ExpectString(fmt.Sprintf("--value1%d--", k), *key, t)

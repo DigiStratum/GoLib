@@ -19,10 +19,11 @@ unauthorized tampering.
 Note that there is support for "dereferencing" values lurking within. If a value has a special
 notation "%key%" and we call one of the Dereference member functions, if there is a matching key
 within the available Config data, then the value of that matching key will replace the "%key%"
-reference. This is recursive up to a depth of MAX_REFERENCE_DEPTH defined below. If there is no
-match on the key, then no substitution is performed. There are some neat tricks with composition
-of Config collections that can DereferenceConfig() against eachother so that we can make
-references across Configs.
+reference. Values can also use "$ENVNAME$" to substitute a matching environment variable; if no
+such variable exists, the token is left unchanged. This is recursive up to a depth of
+MAX_REFERENCE_DEPTH defined below. If there is no match on a config key, then no substitution is
+performed. There are some neat tricks with composition of Config collections that can
+DereferenceConfig() against eachother so that we can make references across Configs.
 
 In addition to the explicit imports below, we use the following classes from this same package:
  * HashMap
@@ -35,15 +36,18 @@ TODO:
  * Extend Data/DataValue instead of Data/hashmap
 */
 
-import(
-	"strings"
+import (
 	"fmt"
+	"os"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/DigiStratum/GoLib/Data/hashmap"
 )
 
 // Prevent runaway processes with absurd boundaries with an absolute maximum on loop count
 const MAX_REFERENCE_DEPTH = 100
+const MAX_CONFIG_VALUE_LEN = 1024
 
 type ConfigIfc interface {
 	// ref: https://www.geeksforgeeks.org/embedding-interfaces-in-golang/
@@ -67,7 +71,7 @@ type Config struct {
 
 // Factory Functions
 func NewConfig() *Config {
-	return &Config{ HashMap: hashmap.NewHashMap() }
+	return &Config{HashMap: hashmap.NewHashMap()}
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -88,7 +92,7 @@ func (r Config) GetSubsetConfig(prefix string) *Config {
 
 // Get configuration datum matching the specified keys, returned as a new Config pointer
 func (r Config) GetSubsetKeys(keys *[]string) *Config {
-	return &Config{ HashMap: r.HashMap.GetSubset(keys) }
+	return &Config{HashMap: r.HashMap.GetSubset(keys)}
 }
 
 // Get configuration datum whose keys DO NOT begin with the prefix...
@@ -97,7 +101,8 @@ func (r Config) GetInverseSubsetConfig(prefix string) *Config {
 	return r.getSubset(prefix, false)
 }
 
-// Dereference any %key% references to our own keys in the supplied string
+// Dereference any %key% references to our own keys and $NAME$ references to
+// environment variables in the supplied string.
 // returns dereferenced string
 func (r Config) DereferenceString(str string) *string {
 	keys, err := r.getReferenceKeysFromString(str)
@@ -107,29 +112,40 @@ func (r Config) DereferenceString(str string) *string {
 	}
 	for _, key := range keys {
 		value := r.Get(key)
-		if nil == value {  continue }
+		if nil == value {
+			continue
+		}
 
 		ref := fmt.Sprintf("%%%s%%", key)
 		str = strings.Replace(str, ref, *value, -1)
 	}
+	str = dereferenceEnvironmentVariables(str)
 	return &str
 }
 
 // Dereference any values we have that %reference% keys in the referenceConfig
 // returns count of references substituted
 func (r *Config) Dereference(referenceConfig ConfigIfc) int {
-	if nil == r { return 0 }
+	if nil == r {
+		return 0
+	}
 	// If no referenceConfig is specified, just dereference against ourselves
-	if nil == referenceConfig { return r.Dereference(r) }
+	if nil == referenceConfig {
+		return r.Dereference(r)
+	}
 	subs := 0
 	// For each of our key/value pairs...
 	it := r.GetIterator()
 	for kvpi := it(); nil != kvpi; kvpi = it() {
 		kvp, ok := kvpi.(*hashmap.KeyValuePair)
-		if ! ok { continue } // TODO: Error/Warning warranted?
+		if !ok {
+			continue
+		} // TODO: Error/Warning warranted?
 		tstr := referenceConfig.DereferenceString(kvp.Value)
 		// Nothing to do if nothing was done...
-		if (nil == tstr) || (kvp.Value == *tstr) { continue }
+		if (nil == tstr) || (kvp.Value == *tstr) {
+			continue
+		}
 		r.Set(kvp.Key, *tstr)
 		subs++
 	}
@@ -139,7 +155,9 @@ func (r *Config) Dereference(referenceConfig ConfigIfc) int {
 // Dereference against a list of other referenceConfigs
 func (r *Config) DereferenceAll(referenceConfigs ...ConfigIfc) int {
 	// If no reference Configs provided, just self-Dereference
-	if 0 == len(referenceConfigs) { return r.Dereference(r) }
+	if 0 == len(referenceConfigs) {
+		return r.Dereference(r)
+	}
 	subs := 0
 	for _, referenceConfig := range referenceConfigs {
 		res := r.Dereference(referenceConfig)
@@ -152,12 +170,16 @@ func (r *Config) DereferenceAll(referenceConfigs ...ConfigIfc) int {
 // Returns true if fully dereferenced, false, if more refereces may be hiding
 func (r *Config) DereferenceLoop(maxLoops int, referenceConfig ConfigIfc) bool {
 	localMax := maxLoops
-	if localMax > MAX_REFERENCE_DEPTH { localMax = MAX_REFERENCE_DEPTH }
+	if localMax > MAX_REFERENCE_DEPTH {
+		localMax = MAX_REFERENCE_DEPTH
+	}
 	totalSubs := 0
 	for loop := 0; loop < localMax; loop++ {
 		subs := r.Dereference(referenceConfig)
 		totalSubs += subs
-		if subs == 0 { return totalSubs > 0; }
+		if subs == 0 {
+			return totalSubs > 0
+		}
 	}
 	// TODO: Figure out if new/additional references show up as a result
 	// of dereferencing, otherwise, we can't be sure, so return false
@@ -196,15 +218,21 @@ func (r Config) getSubset(prefix string, keepMatches bool) *Config {
 	it := r.GetIterator()
 	for kvpi := it(); nil != kvpi; kvpi = it() {
 		kvp, ok := kvpi.(*hashmap.KeyValuePair)
-		if ! ok { continue } // TODO: Error/Warning warranted?
+		if !ok {
+			continue
+		} // TODO: Error/Warning warranted?
 
 		matches := strings.HasPrefix(kvp.Key, prefix)
-		if (matches) {
-			if ! keepMatches { continue }
+		if matches {
+			if !keepMatches {
+				continue
+			}
 			strippedKey := kvp.Key[len(prefix):]
 			res.Set(strippedKey, kvp.Value)
 		} else {
-			if keepMatches { continue }
+			if keepMatches {
+				continue
+			}
 			res.Set(kvp.Key, kvp.Value)
 		}
 	}
@@ -239,6 +267,49 @@ func (r Config) getReferenceKeysFromString(str string) ([]string, error) {
 		}
 	}
 	var err error
-	if inKey { err = fmt.Errorf("Unmatched reference key marker in string '%s'", str) }
+	if inKey {
+		err = fmt.Errorf("Unmatched reference key marker in string '%s'", str)
+	}
 	return keys, err
+}
+
+func dereferenceEnvironmentVariables(str string) string {
+	limit := 0
+	for position := 0; position < MAX_CONFIG_VALUE_LEN && limit < len(str); position++ {
+		_, size := utf8.DecodeRuneInString(str[limit:])
+		limit += size
+	}
+	prefix := str[:limit]
+	remainder := str[limit:]
+
+	if !strings.ContainsRune(prefix, '$') {
+		return str
+	}
+
+	var result strings.Builder
+	for {
+		start := strings.IndexByte(prefix, '$')
+		if start < 0 {
+			result.WriteString(prefix)
+			break
+		}
+
+		endOffset := strings.IndexByte(prefix[start+1:], '$')
+		if endOffset < 0 {
+			result.WriteString(prefix)
+			break
+		}
+
+		end := start + 1 + endOffset
+		result.WriteString(prefix[:start])
+		name := prefix[start+1 : end]
+		if envValue, ok := os.LookupEnv(name); ok {
+			result.WriteString(envValue)
+		} else {
+			result.WriteString(prefix[start : end+1])
+		}
+		prefix = prefix[end+1:]
+	}
+	result.WriteString(remainder)
+	return result.String()
 }
