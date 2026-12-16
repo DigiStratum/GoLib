@@ -78,3 +78,32 @@ func TestThat_Dir_ReturnsErrorsForMissingPath(t *testing.T) {
 	}
 	ExpectFalse(sut.Exists(), t)
 }
+
+func TestDirCreateAndRenameErrorPaths(t *testing.T) {
+	tempDir := t.TempDir()
+	existingDirPath := filepath.Join(tempDir, "directory")
+	directory := Dir(existingDirPath)
+	if err := directory.Create(); err != nil {
+		t.Fatal(err)
+	}
+	if err := directory.Create(); err != nil {
+		t.Fatalf("Create() for an existing directory = %v, want nil", err)
+	}
+
+	blockingFile := filepath.Join(tempDir, "blocking-file")
+	content := "file"
+	if err := File(blockingFile).WriteString(&content); err != nil {
+		t.Fatal(err)
+	}
+	if err := Dir(blockingFile).Create(); err == nil {
+		t.Fatal("Create() should fail when the path is already a file")
+	}
+
+	destination := filepath.Join(tempDir, "missing-parent", "renamed")
+	if err := directory.Rename(destination); err == nil {
+		t.Fatal("Rename() should fail when the destination parent does not exist")
+	}
+	if !directory.Exists() {
+		t.Fatal("failed Rename() marked the source directory as missing")
+	}
+}

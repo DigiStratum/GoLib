@@ -314,3 +314,44 @@ func TestThat_File_CopyTo_ReturnsErrorForInvalidSourceOrDestination(t *testing.T
 		t.Fatal("expected an error for a missing destination")
 	}
 }
+
+func TestFileReadCreateRenameAndDeleteErrorPaths(t *testing.T) {
+	tempDir := t.TempDir()
+	missingPath := filepath.Join(tempDir, "missing.txt")
+	missing := File(missingPath)
+
+	if value, err := missing.ReadString(); err == nil || value != nil {
+		t.Fatalf("ReadString() = (%v, %v), want an error and nil value", value, err)
+	}
+	if value, err := missing.ReadBytes(); err == nil || value != nil {
+		t.Fatalf("ReadBytes() = (%v, %v), want an error and nil value", value, err)
+	}
+	if err := missing.Delete(); err != nil {
+		t.Fatalf("Delete() for a missing file = %v, want nil", err)
+	}
+	if err := missing.Rename(filepath.Join(tempDir, "renamed.txt")); err != nil {
+		t.Fatalf("Rename() for a missing file = %v, want nil", err)
+	}
+
+	if err := File(filepath.Join(tempDir, "missing-parent", "file.txt")).Create(); err == nil {
+		t.Fatal("Create() should fail when the parent directory does not exist")
+	}
+
+	sourcePath := filepath.Join(tempDir, "source.txt")
+	content := "contents"
+	source := File(sourcePath)
+	if err := source.WriteString(&content); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Create(); err != nil {
+		t.Fatalf("Create() for an existing file = %v, want nil", err)
+	}
+
+	destination := filepath.Join(tempDir, "missing-parent", "renamed.txt")
+	if err := source.Rename(destination); err == nil {
+		t.Fatal("Rename() should fail when the destination parent does not exist")
+	}
+	if source.GetPath() != sourcePath || !source.Exists() {
+		t.Fatal("failed Rename() changed or removed the source file")
+	}
+}
