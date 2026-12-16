@@ -1,6 +1,7 @@
 package transcoder
 
-import(
+import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -41,6 +42,60 @@ func TestThat_Transcoder_Encode_ReturnsEncodedString_WithEncoderSet(t *testing.T
 	ExpectNoError(err, t)
 	ExpectNonNil(actual, t)
 	ExpectString("BOGUS", *actual, t)
+}
+
+func TestTranscoderEncodeDecodePropagateEncodingErrors(t *testing.T) {
+	expectedError := errors.New("encoding failed")
+	source := "value"
+
+	encodeFailures := []*MockEncodingScheme{
+		{SetDecodedError: expectedError},
+		{GetEncodedError: expectedError},
+	}
+	for _, scheme := range encodeFailures {
+		transcoder := NewTranscoder()
+		transcoder.SetEncoderScheme(scheme)
+		if value, err := transcoder.Encode(&source); !errors.Is(err, expectedError) || value != nil {
+			t.Fatalf("Encode() = (%v, %v), want nil and the scheme error", value, err)
+		}
+	}
+
+	decodeFailures := []*MockEncodingScheme{
+		{SetEncodedError: expectedError},
+		{GetDecodedError: expectedError},
+	}
+	for _, scheme := range decodeFailures {
+		transcoder := NewTranscoder()
+		transcoder.SetDecoderScheme(scheme)
+		if value, err := transcoder.Decode(&source); !errors.Is(err, expectedError) || value != nil {
+			t.Fatalf("Decode() = (%v, %v), want nil and the scheme error", value, err)
+		}
+	}
+}
+
+func TestTranscoderTranscodePropagatesErrorsFromEachSchemeStage(t *testing.T) {
+	expectedError := errors.New("transcoding failed")
+	source := "value"
+	tests := []struct {
+		name    string
+		encoder *MockEncodingScheme
+		decoder *MockEncodingScheme
+	}{
+		{name: "decode input", encoder: &MockEncodingScheme{}, decoder: &MockEncodingScheme{SetEncodedError: expectedError}},
+		{name: "read decoded value", encoder: &MockEncodingScheme{}, decoder: &MockEncodingScheme{GetDecodedError: expectedError}},
+		{name: "encode decoded value", encoder: &MockEncodingScheme{SetDecodedError: expectedError}, decoder: &MockEncodingScheme{}},
+		{name: "read encoded value", encoder: &MockEncodingScheme{GetEncodedError: expectedError}, decoder: &MockEncodingScheme{}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			transcoder := NewTranscoder()
+			transcoder.SetEncoderScheme(test.encoder)
+			transcoder.SetDecoderScheme(test.decoder)
+			if value, err := transcoder.Transcode(&source); !errors.Is(err, expectedError) || value != nil {
+				t.Fatalf("Transcode() = (%v, %v), want nil and the scheme error", value, err)
+			}
+		})
+	}
 }
 
 func TestThat_Transcoder_Decode_ReturnsError_WithNoDecoderSet(t *testing.T) {
@@ -117,8 +172,12 @@ func TestThat_Transcoder_Transcode_ReturnsTranscodedString_WithGoodEncodingSchem
 }
 
 type MockEncodingScheme struct {
-	GoUpper			bool
-	encoded, decoded	*string
+	GoUpper          bool
+	encoded, decoded *string
+	SetEncodedError  error
+	GetEncodedError  error
+	SetDecodedError  error
+	GetDecodedError  error
 }
 
 func (r *MockEncodingScheme) GetName() string {
@@ -126,11 +185,17 @@ func (r *MockEncodingScheme) GetName() string {
 }
 
 func (r *MockEncodingScheme) SetEncodedValue(source *string) error {
+	if r.SetEncodedError != nil {
+		return r.SetEncodedError
+	}
 	r.encoded = source
 	return nil
 }
 
 func (r *MockEncodingScheme) GetEncodedValue() (*string, error) {
+	if r.GetEncodedError != nil {
+		return nil, r.GetEncodedError
+	}
 	if nil == r.encoded {
 		var encoded string
 		if r.GoUpper {
@@ -144,11 +209,17 @@ func (r *MockEncodingScheme) GetEncodedValue() (*string, error) {
 }
 
 func (r *MockEncodingScheme) SetDecodedValue(source *string) error {
+	if r.SetDecodedError != nil {
+		return r.SetDecodedError
+	}
 	r.decoded = source
 	return nil
 }
 
 func (r *MockEncodingScheme) GetDecodedValue() (*string, error) {
+	if r.GetDecodedError != nil {
+		return nil, r.GetDecodedError
+	}
 	if nil == r.decoded {
 		var decoded string
 		if r.GoUpper {
@@ -160,4 +231,3 @@ func (r *MockEncodingScheme) GetDecodedValue() (*string, error) {
 	}
 	return r.decoded, nil
 }
-
