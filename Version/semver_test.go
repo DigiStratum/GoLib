@@ -4,6 +4,16 @@ import (
 	"testing"
 )
 
+type schemeOnlyVersion struct {
+	scheme string
+}
+
+func (r schemeOnlyVersion) GetVersion() string { return "1.0" }
+func (r schemeOnlyVersion) GetScheme() string  { return r.scheme }
+func (r schemeOnlyVersion) Compare(VersionIfc) (int, error) {
+	return 0, nil
+}
+
 // Factory Function Tests
 
 func TestThat_NewSemVer_ReturnsInstanceForValidVersion(t *testing.T) {
@@ -156,11 +166,11 @@ func TestThat_SemVer_Compare_ReturnsNegativeWhenOursIsLower(t *testing.T) {
 	cases := []struct {
 		v1, v2 string
 	}{
-		{"1.0.0", "2.0.0"},    // Major lower
-		{"1.0.0", "1.5.0"},    // Minor lower
-		{"1.0.0", "1.0.5"},    // Patch lower
-		{"0.9.9", "1.0.0"},    // All lower
-		{"1.1.9", "1.2.0"},    // Minor bump beats patch
+		{"1.0.0", "2.0.0"}, // Major lower
+		{"1.0.0", "1.5.0"}, // Minor lower
+		{"1.0.0", "1.0.5"}, // Patch lower
+		{"0.9.9", "1.0.0"}, // All lower
+		{"1.1.9", "1.2.0"}, // Minor bump beats patch
 	}
 
 	for _, tc := range cases {
@@ -182,10 +192,10 @@ func TestThat_SemVer_Compare_ReturnsPositiveWhenOursIsHigher(t *testing.T) {
 	cases := []struct {
 		v1, v2 string
 	}{
-		{"2.0.0", "1.0.0"},    // Major higher
-		{"1.5.0", "1.0.0"},    // Minor higher
-		{"1.0.5", "1.0.0"},    // Patch higher
-		{"2.0.0", "1.9.9"},    // Major bump beats all
+		{"2.0.0", "1.0.0"}, // Major higher
+		{"1.5.0", "1.0.0"}, // Minor higher
+		{"1.0.5", "1.0.0"}, // Patch higher
+		{"2.0.0", "1.9.9"}, // Major bump beats all
 	}
 
 	for _, tc := range cases {
@@ -216,11 +226,19 @@ func TestThat_SemVer_Compare_ReturnsErrorForMismatchedScheme(t *testing.T) {
 	}
 }
 
+func TestThat_SemVer_Compare_RejectsVersionWithSameSchemeButDifferentInterface(t *testing.T) {
+	sut := NewSemVer("1.0.0")
+	_, err := sut.Compare(schemeOnlyVersion{scheme: "SEMVER"})
+	if err == nil {
+		t.Fatal("Expected an error for a version without SemVerIfc methods")
+	}
+}
+
 // Nil safety
 
 func TestThat_SemVer_GetVersion_ReturnsEmptyForNilReceiver(t *testing.T) {
 	var sut *semver = nil
-	
+
 	if sut.GetVersion() != "" {
 		t.Error("Expected empty string for nil receiver")
 	}

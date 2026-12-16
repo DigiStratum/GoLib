@@ -133,9 +133,9 @@ func TestThat_MajorMinor_Compare_ReturnsNegativeWhenOursIsLower(t *testing.T) {
 	cases := []struct {
 		v1, v2 string
 	}{
-		{"1.0", "2.0"},  // Major lower
-		{"1.0", "1.5"},  // Minor lower
-		{"0.9", "1.0"},  // Both lower
+		{"1.0", "2.0"}, // Major lower
+		{"1.0", "1.5"}, // Minor lower
+		{"0.9", "1.0"}, // Both lower
 	}
 
 	for _, tc := range cases {
@@ -157,9 +157,9 @@ func TestThat_MajorMinor_Compare_ReturnsPositiveWhenOursIsHigher(t *testing.T) {
 	cases := []struct {
 		v1, v2 string
 	}{
-		{"2.0", "1.0"},  // Major higher
-		{"1.5", "1.0"},  // Minor higher
-		{"2.1", "1.9"},  // Both considerations
+		{"2.0", "1.0"}, // Major higher
+		{"1.5", "1.0"}, // Minor higher
+		{"2.1", "1.9"}, // Both considerations
 	}
 
 	for _, tc := range cases {
@@ -190,11 +190,19 @@ func TestThat_MajorMinor_Compare_ReturnsErrorForMismatchedScheme(t *testing.T) {
 	}
 }
 
+func TestThat_MajorMinor_Compare_RejectsVersionWithSameSchemeButDifferentInterface(t *testing.T) {
+	sut := NewMajorMinor("1.0")
+	_, err := sut.Compare(schemeOnlyVersion{scheme: "MAJMIN"})
+	if err == nil {
+		t.Fatal("Expected an error for a version without MajorMinorIfc methods")
+	}
+}
+
 // Nil safety
 
 func TestThat_MajorMinor_GetVersion_ReturnsEmptyForNilReceiver(t *testing.T) {
 	var sut *majmin = nil
-	
+
 	if sut.GetVersion() != "" {
 		t.Error("Expected empty string for nil receiver")
 	}
