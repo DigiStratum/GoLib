@@ -125,7 +125,7 @@ func ExpectPanic(t *testing.T) bool {
 }
 
 func ExpectNil(value interface{}, t *testing.T) bool {
-	if value == nil || (reflect.ValueOf(value).Kind() == reflect.Ptr && reflect.ValueOf(value).IsNil()) {
+	if isNil(value) {
 		return true
 	}
 	t.Errorf("\n\n%s:\nExpect: nil, Actual: non-nil", getCaller())
@@ -133,11 +133,24 @@ func ExpectNil(value interface{}, t *testing.T) bool {
 }
 
 func ExpectNonNil(value interface{}, t *testing.T) bool {
-	if value == nil || (reflect.ValueOf(value).Kind() == reflect.Ptr && reflect.ValueOf(value).IsNil()) {
+	if isNil(value) {
 		t.Errorf("\n\n%s:\nExpect: non-nil, Actual: nil", getCaller())
 		return false
 	}
 	return true
+}
+
+func isNil(value interface{}) bool {
+	if value == nil {
+		return true
+	}
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Ptr, reflect.Slice, reflect.UnsafePointer:
+		return reflected.IsNil()
+	default:
+		return false
+	}
 }
 
 func ExpectError(err error, t *testing.T) bool {

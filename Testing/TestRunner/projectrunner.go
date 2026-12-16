@@ -107,6 +107,10 @@ func FindFiles(root, fileName string, ignoreDirs []string) ([]string, error) {
 
 // RunProjectTests finds and executes all test runners in the project
 func RunProjectTests(config *ProjectRunnerConfig) ([]ProjectTestResult, error) {
+	if config == nil {
+		return nil, fmt.Errorf("nil project runner config")
+	}
+
 	// Make config.RootDir absolute if it isn't already
 	absRootDir, err := filepath.Abs(config.RootDir)
 	if err != nil {
@@ -126,10 +130,13 @@ func RunProjectTests(config *ProjectRunnerConfig) ([]ProjectTestResult, error) {
 	var runners []string
 	if config.UseLegacyScripts {
 		// Find all 't' shell scripts
-		runners, _ = FindFiles(config.RootDir, "t", config.IgnoreDirs)
+		runners, err = FindFiles(config.RootDir, "t", config.IgnoreDirs)
 	} else {
 		// Find all runtests.go files
-		runners, _ = FindFiles(config.RootDir, "runtests.go", config.IgnoreDirs)
+		runners, err = FindFiles(config.RootDir, "runtests.go", config.IgnoreDirs)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to find test runners: %w", err)
 	}
 
 	// Debug output
