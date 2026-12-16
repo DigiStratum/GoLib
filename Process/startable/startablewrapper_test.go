@@ -156,6 +156,11 @@ func TestThat_StartableWrapper_Stop_CallsStopFunc(t *testing.T) {
 	}
 }
 
+func TestThat_StartableWrapper_Stop_AllowsNilStopFunc(t *testing.T) {
+	sut := MakeStartable(nil, nil)
+	sut.Stop()
+}
+
 // AddStartables Tests
 
 func TestThat_StartableWrapper_AddStartables_ReturnsNil(t *testing.T) {

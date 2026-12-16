@@ -14,15 +14,15 @@ import (
 
 // Wrap some other func as a Startable
 type startableWrapper struct {
-	startFunc	func () error
-	stopFunc	func ()
-	isStarted	bool
+	startFunc func() error
+	stopFunc  func()
+	isStarted bool
 }
 
 func MakeStartable(startFunc func() error, stopFunc func()) *startableWrapper {
 	return &startableWrapper{
-		startFunc:		startFunc,
-		stopFunc:		stopFunc,
+		startFunc: startFunc,
+		stopFunc:  stopFunc,
 	}
 }
 
@@ -31,9 +31,15 @@ func MakeStartable(startFunc func() error, stopFunc func()) *startableWrapper {
 // -------------------------------------------------------------------------------------------------
 
 func (r *startableWrapper) Start() error {
-	if r.IsStarted() { return nil }
-	if nil == r.startFunc { return fmt.Errorf("start func is nil!") }
-	if err := r.startFunc(); nil != err { return err }
+	if r.IsStarted() {
+		return nil
+	}
+	if nil == r.startFunc {
+		return fmt.Errorf("start func is nil!")
+	}
+	if err := r.startFunc(); nil != err {
+		return err
+	}
 	r.isStarted = true
 	return nil
 }
@@ -48,6 +54,7 @@ func (r *startableWrapper) AddStartables(startables ...StartableIfc) *Startable 
 }
 
 func (r *startableWrapper) Stop() {
-	r.stopFunc()
+	if r.stopFunc != nil {
+		r.stopFunc()
+	}
 }
-
