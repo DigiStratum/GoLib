@@ -1,6 +1,6 @@
 package logger
 
-import(
+import (
 	"fmt"
 	"testing"
 
@@ -8,7 +8,8 @@ import(
 )
 
 var LastMessage string
-type mockLogWriter struct { }
+
+type mockLogWriter struct{}
 
 func (r mockLogWriter) Log(format string, a ...interface{}) {
 	LastMessage = fmt.Sprintf(format, a...)
@@ -28,6 +29,30 @@ func TestThat_NewLogger_ReturnsSomething(t *testing.T) {
 
 	// Verify
 	ExpectNonNil(sut, t)
+}
+
+func TestLoggerGetNewPrefixedLoggerInheritsConfiguration(t *testing.T) {
+	base := NewLogger("test-stream").
+		SetMinLogLevel(WARN).
+		SetLogWriter(mockLogWriter{}).
+		LogTimestamp(false)
+	prefixed := base.GetNewPrefixedLogger("[database] ")
+
+	if prefixed == base {
+		t.Fatal("GetNewPrefixedLogger returned the original logger")
+	}
+	if prefixed.streamId != base.streamId || prefixed.minLogLevel != WARN ||
+		prefixed.logWriter == nil || prefixed.logTimestamp {
+		t.Fatal("prefixed logger did not inherit the base logger configuration")
+	}
+
+	LastMessage = ""
+	prefixed.Debug("suppressed")
+	ExpectEmptyString(LastMessage, t)
+
+	err := prefixed.Warn("connection unavailable")
+	ExpectError(err, t)
+	ExpectMatch("^thread:test-stream  WARN \\[database\\] connection unavailable$", LastMessage, t)
 }
 
 func TestThat_Logger_SetLogWriter_ReplacesStdOutWithMock(t *testing.T) {
@@ -60,7 +85,6 @@ func TestThat_Logger_LogTimestamp_EliminatesTimestampFromMessages(t *testing.T) 
 	// Actual: thread:1652972604971037495 ERROR test message
 	ExpectMatch("^thread:\\d+\\s+ERROR test message$", LastMessage, t)
 }
-
 
 func TestThat_Logger_DefaultMinLogLevel_SuppressesLogLevelsBelowDefault(t *testing.T) {
 	// Setup
@@ -159,4 +183,3 @@ func getMockedLogger() *Logger {
 	LastMessage = ""
 	return sut
 }
-

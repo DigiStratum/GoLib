@@ -1,6 +1,6 @@
 package logger
 
-import(
+import (
 	"testing"
 
 	. "github.com/DigiStratum/GoLib/Testing"
@@ -45,3 +45,18 @@ func TestThat_LogLevel_StringCoversionsMatch(t *testing.T) {
 	ExpectString("FATAL", actualFatal.ToString(), t)
 }
 
+func TestStringToLogLevelRejectsUnknownNames(t *testing.T) {
+	level, err := StringToLogLevel("verbose")
+	if err == nil {
+		t.Fatal("expected an error for an unknown log level")
+	}
+	if level != nil {
+		t.Fatalf("expected no log level for invalid input, got %v", *level)
+	}
+}
+
+func TestLogLevelToStringReturnsEmptyForUnknownValues(t *testing.T) {
+	if actual := LogLevel(logLevelEnd).ToString(); actual != "" {
+		t.Fatalf("unknown log level string = %q, want empty", actual)
+	}
+}
