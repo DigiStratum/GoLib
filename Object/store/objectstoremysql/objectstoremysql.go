@@ -77,7 +77,7 @@ func (r *ObjectStoreMySQL) Configure(config cfg.ConfigIfc) error {
 
 	// Validate that the config has what we need for MySQL!
 	requiredConfig := []string{"dsn"}
-	if !(config.HasAll(requiredConfig...)) {
+	if config == nil || !(config.HasAll(requiredConfig...)) {
 		return fmt.Errorf("Incomplete ObjectStoreMySQL configuration provided")
 	}
 	r.storeConfig = config
@@ -220,7 +220,7 @@ func (r ObjectStoreMySQL) parsePath(path string) (*pathSpec, error) {
 func (r *ObjectStoreMySQL) parseURLKeyValuePair(keyValuePair string) (string, string, error) {
 	keyParts := strings.Split(keyValuePair, "=")
 	// There should only be one '=' in it...
-	if len(keyParts) > 2 {
+	if len(keyParts) != 2 {
 		return "", "", fmt.Errorf(
 			"ObjectStoreMySQL: Bad key-value pair in path (more than one '='): '%s'",
 			keyValuePair,

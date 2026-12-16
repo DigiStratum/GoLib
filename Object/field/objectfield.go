@@ -5,7 +5,7 @@ An ObjectField encapsulates the properties of a single field for a given Object
 */
 
 import (
-	"fmt"
+	"encoding/json"
 )
 
 type ObjectFieldIfc interface {
@@ -18,9 +18,9 @@ type ObjectFieldIfc interface {
 
 // Association of Type and value for a single Object Field
 type ObjectField struct {
-	name	string
-	ofType	ObjectFieldTypeIfc
-	value	*string			// Significance varies with Type
+	name   string
+	ofType ObjectFieldTypeIfc
+	value  *string // Significance varies with Type
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -29,8 +29,8 @@ type ObjectField struct {
 
 func NewObjectField(name string) *ObjectField {
 	return &ObjectField{
-		name:	name,
-		ofType:	NewObjectFieldType(),
+		name:   name,
+		ofType: NewObjectFieldType(),
 	}
 }
 
@@ -40,6 +40,10 @@ func NewObjectField(name string) *ObjectField {
 
 func (r ObjectField) GetName() string {
 	return r.name
+}
+
+func (r *ObjectField) SetName(name string) {
+	r.name = name
 }
 
 func (r ObjectField) GetType() *ObjectFieldType {
@@ -63,10 +67,24 @@ func (r *ObjectField) SetValue(value *string) {
 // -------------------------------------------------------------------------------------------------
 
 func (r *ObjectField) MarshalJSON() ([]byte, error) {
-	v := "null"
-	if nil != r.value { v = *r.value }
-	// FIXME: JSON Escape v so that embedded quotes and backslashes don't break everything
-	j := fmt.Sprintf("{ \"Type\": \"%s\", \"Value\": \"%s\"}", r.ofType.ToString(), v)
-	return []byte(j), nil
+	return json.Marshal(struct {
+		Type  string  `json:"Type"`
+		Value *string `json:"Value"`
+	}{
+		Type:  r.ofType.ToString(),
+		Value: r.value,
+	})
 }
 
+func (r *ObjectField) UnmarshalJSON(value []byte) error {
+	var field struct {
+		Type  string  `json:"Type"`
+		Value *string `json:"Value"`
+	}
+	if err := json.Unmarshal(value, &field); err != nil {
+		return err
+	}
+	r.ofType = NewObjectFieldTypeFromString(field.Type)
+	r.value = field.Value
+	return nil
+}

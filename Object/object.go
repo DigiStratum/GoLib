@@ -29,16 +29,17 @@ TODO:
  * Add support for arbitrary field values, not just string (see SetFieldValue(); see also go 1.18
    which supports generics)
  * Add support for Clone() method (does some new "clonable" interface make sense? Can we use 1.18
-   generics for this?) 
+   generics for this?)
 */
 
 import (
-	"fmt"
 	"encoding/json"
+	"fmt"
+	"strings"
 
 	"github.com/DigiStratum/GoLib/Data/serializable"
-	objf "github.com/DigiStratum/GoLib/Object/field"
 	xc "github.com/DigiStratum/GoLib/Data/transcoder"
+	objf "github.com/DigiStratum/GoLib/Object/field"
 )
 
 type ObjectIfc interface {
@@ -54,9 +55,9 @@ type ObjectIfc interface {
 
 // An Object that we're going to codify
 type Object struct {
-	transcoder		xc.TranscoderIfc		// Transcoder for De|Serialization
-	fields			map[string]*objf.ObjectField	// Field name to value map
-	content			*string				// Non-Field-Mapped Object Content
+	transcoder xc.TranscoderIfc             // Transcoder for De|Serialization
+	fields     map[string]*objf.ObjectField // Field name to value map
+	content    *string                      // Non-Field-Mapped Object Content
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -66,7 +67,7 @@ type Object struct {
 // Make a new one of these!
 func NewObject() *Object {
 	return &Object{
-		fields:			make(map[string]*objf.ObjectField),
+		fields: make(map[string]*objf.ObjectField),
 	}
 }
 
@@ -107,14 +108,16 @@ func (r Object) HasField(fieldName string) bool {
 }
 
 func (r Object) GetFieldType(fieldName string) *objf.ObjectFieldType {
-	if ! r.HasField(fieldName) { return nil }
+	if !r.HasField(fieldName) {
+		return nil
+	}
 	return r.fields[fieldName].GetType()
 }
 
 // Set the named field to the specified value (including nil!)
 func (r *Object) SetFieldValue(fieldName string, value *string) error {
 	if objectField, ok := r.fields[fieldName]; ok {
-		if ! objectField.GetType().IsValid(value) {
+		if !objectField.GetType().IsValid(value) {
 			return fmt.Errorf(
 				"Object Field [name: '%s', type: '%s'] does not match supplied value",
 				fieldName, objectField.GetType().ToString(),
@@ -127,7 +130,9 @@ func (r *Object) SetFieldValue(fieldName string, value *string) error {
 }
 
 func (r *Object) GetField(fieldName string) (*objf.ObjectField, error) {
-	if objectField, ok := r.fields[fieldName]; ok { return objectField, nil }
+	if objectField, ok := r.fields[fieldName]; ok {
+		return objectField, nil
+	}
 	return nil, fmt.Errorf("Object has no field named '%s'", fieldName)
 }
 
@@ -141,11 +146,15 @@ func (r *Object) ToJson() (*string, error) {
 	var jsonString string
 	if len(r.fields) > 0 {
 		jsonBytes, err := json.Marshal(r.fields)
-		if nil != err { return nil, err }
+		if nil != err {
+			return nil, err
+		}
 		jsonString = string(jsonBytes)
 	} else if nil != r.content {
 		jsonBytes, err := json.Marshal(r.content)
-		if nil != err { return nil, err }
+		if nil != err {
+			return nil, err
+		}
 		jsonString = string(jsonBytes)
 	} else {
 		jsonString = ""
@@ -162,11 +171,27 @@ func (r *Object) FromJson(jsonString *string) error {
 	r.fields = make(map[string]*objf.ObjectField)
 	r.content = nil
 	// nil
-	if nil == jsonString { return nil }
+	if nil == jsonString {
+		return nil
+	}
+	jsonValue := strings.TrimSpace(*jsonString)
+	if len(jsonValue) == 0 {
+		return fmt.Errorf("Unsupported empty JSON value")
+	}
 	// content string
-	if "\"" == string([]rune(*jsonString)[0]) { return json.Unmarshal([]byte(*jsonString), &r.content) }
+	if "\"" == string([]rune(jsonValue)[0]) {
+		return json.Unmarshal([]byte(jsonValue), &r.content)
+	}
 	// field mapped object
-	if "{" == string([]rune(*jsonString)[0]) { return json.Unmarshal([]byte(*jsonString), &r.fields) }
+	if "{" == string([]rune(jsonValue)[0]) {
+		if err := json.Unmarshal([]byte(jsonValue), &r.fields); err != nil {
+			return err
+		}
+		for name, field := range r.fields {
+			field.SetName(name)
+		}
+		return nil
+	}
 	return fmt.Errorf("Unsupported JSON value")
 }
 
@@ -176,7 +201,9 @@ func (r *Object) FromJson(jsonString *string) error {
 
 func (r *Object) Serialize() (*string, error) {
 	data, err := r.ToJson()
-	if nil != err { return nil, err }
+	if nil != err {
+		return nil, err
+	}
 	serializer := serializable.NewSerializer(r.transcoder)
 	return serializer.Serialize(data, "Object")
 }
@@ -188,7 +215,8 @@ func (r *Object) Serialize() (*string, error) {
 func (r *Object) Deserialize(data *string) error {
 	serializer := serializable.NewSerializer(r.transcoder)
 	udata, err := serializer.Deserialize(data)
-	if nil != err { return err }
+	if nil != err {
+		return err
+	}
 	return r.FromJson(udata)
 }
-

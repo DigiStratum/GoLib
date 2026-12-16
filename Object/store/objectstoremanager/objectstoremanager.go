@@ -42,8 +42,8 @@ type ObjectStoreManagerIfc interface {
 }
 
 type ObjectStoreManager struct {
-	objectStoreCollection	[]*objs.ObjectStoreIfc
-	objectStoreMap		map[string]*objs.ObjectStoreIfc
+	objectStoreCollection []*objs.ObjectStoreIfc
+	objectStoreMap        map[string]*objs.ObjectStoreIfc
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -53,7 +53,8 @@ type ObjectStoreManager struct {
 // Make a new one of these!
 func NewObjectStoreManager() *ObjectStoreManager {
 	osm := ObjectStoreManager{
-		objectStoreCollection:	make([]*objs.ObjectStoreIfc, 0),
+		objectStoreCollection: make([]*objs.ObjectStoreIfc, 0),
+		objectStoreMap:        make(map[string]*objs.ObjectStoreIfc),
 	}
 	return &osm
 }
@@ -75,10 +76,12 @@ func (r *ObjectStoreManager) AddNamedObjectStore(name string, objectStore objs.O
 	log.GetLogger().Trace("ObjectStoreManager.AddNamedObjectStore('%s', ObjectStoreIfc)", name)
 
 	// If we already have an ObjectStore with this name...
-	if _, ok := r.objectStoreMap[name]; ok { return fmt.Errorf(
-		"There is already an ObjectStore in the collection with the name '%s'",
-		name,
-	)}
+	if _, ok := r.objectStoreMap[name]; ok {
+		return fmt.Errorf(
+			"There is already an ObjectStore in the collection with the name '%s'",
+			name,
+		)
+	}
 
 	// Try to add it to the collection...
 	r.AddObjectStore(objectStore)
@@ -124,11 +127,13 @@ func (r ObjectStoreManager) FindMultilingualObject(base string, languages *[]str
 
 func (r ObjectStoreManager) FindObject(scope string, possibleContexts *[]string, languages *[]string, relPath string) *obj.Object {
 	for _, context := range *possibleContexts {
-                log.GetLogger().Trace("Trying path: %s/{language}/%s", context, relPath)
-                object := r.FindContextualizedObject(scope, context, languages, relPath)
-                if nil == object { continue }
+		log.GetLogger().Trace("Trying path: %s/{language}/%s", context, relPath)
+		object := r.FindContextualizedObject(scope, context, languages, relPath)
+		if nil == object {
+			continue
+		}
 		return object
-        }
+	}
 	return nil
 }
 
@@ -257,7 +262,9 @@ func (r ObjectStoreManager) getObject(objectStore *objs.ObjectStoreIfc, path str
 	// Scan UP the list of ObjectStores in the search for this Object by path
 	for _, store := range r.objectStoreCollection {
 		res, err := (*store).GetObject(path)
-		if (nil == err) && (nil != res) { return res }
+		if (nil == err) && (nil != res) {
+			return res
+		}
 	}
 	return nil
 }
@@ -269,7 +276,9 @@ func (r ObjectStoreManager) findMultilingualObject(objectStore *objs.ObjectStore
 	)
 	for _, language := range *languages {
 		object := r.getObject(objectStore, fmt.Sprintf("%s/%s/%s", base, language, relPath))
-		if nil != object { return object }
+		if nil != object {
+			return object
+		}
 	}
 	// One last try for "default" language
 	return r.getObject(objectStore, fmt.Sprintf("%s/%s/%s", base, "default", relPath))
@@ -281,7 +290,9 @@ func (r ObjectStoreManager) findContextualizedObject(objectStore *objs.ObjectSto
 		scope, context, len(*languages), relPath,
 	)
 	base := scope
-	if len(context) > 0 { base = fmt.Sprintf("%s/%s", scope, context) }
+	if len(context) > 0 {
+		base = fmt.Sprintf("%s/%s", scope, context)
+	}
 	return r.findMultilingualObject(objectStore, base, languages, relPath)
 }
 
@@ -290,6 +301,6 @@ func (r *ObjectStoreManager) findScopedObject(objectStore *objs.ObjectStoreIfc, 
 		"ObjectStoreManager.findScopedObject(*ObjectStoreIfc, '%s', '%s', '%s')",
 		scope, language, relPath,
 	)
-	languages := []string{ language }
+	languages := []string{language}
 	return r.findContextualizedObject(objectStore, scope, "", &languages, relPath)
 }

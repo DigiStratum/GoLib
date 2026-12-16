@@ -24,7 +24,7 @@ type ObjectStoreIfc interface {
 }
 
 type ObjectStore struct {
-	collection	*objc.ObjectCollection
+	collection *objc.ObjectCollection
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -41,6 +41,9 @@ func NewObjectStore() *ObjectStore {
 
 // Make a new one of these, preloaded with a ObjectCollection
 func NewObjectStorePreloaded(collection *objc.ObjectCollection) *ObjectStore {
+	if collection == nil {
+		collection = objc.NewObjectCollection()
+	}
 	objectStore := ObjectStore{
 		collection: collection,
 	}

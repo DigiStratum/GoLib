@@ -32,6 +32,8 @@ import (
 
 	cloud "github.com/DigiStratum/GoLib/Cloud/aws"
 	cfg "github.com/DigiStratum/GoLib/Config"
+	xc "github.com/DigiStratum/GoLib/Data/transcoder"
+	enc "github.com/DigiStratum/GoLib/Data/transcoder/encodingscheme"
 	obj "github.com/DigiStratum/GoLib/Object"
 	objs "github.com/DigiStratum/GoLib/Object/store"
 )
@@ -64,7 +66,7 @@ func (r *ObjectStoreS3) Configure(config cfg.ConfigIfc) error {
 
 	// Validate that the config has what we need for S3!
 	requiredConfig := []string{"awsregion", "s3bucket", "s3folder"}
-	if !(config.HasAll(requiredConfig...)) {
+	if config == nil || !(config.HasAll(requiredConfig...)) {
 		return fmt.Errorf("Incomplete ObjectStoreS3 configuration provided")
 	}
 	r.storeConfig = config
@@ -73,7 +75,9 @@ func (r *ObjectStoreS3) Configure(config cfg.ConfigIfc) error {
 	helperConfigKeys := []string{"awsregion"}
 	helperConfig := config.GetSubsetKeys(&helperConfigKeys)
 	r.awsHelper = cloud.NewAWSHelper()
-	r.awsHelper.Configure(helperConfig)
+	if err := r.awsHelper.Configure(helperConfig); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -93,7 +97,10 @@ func (r *ObjectStoreS3) GetObject(path string) (*obj.Object, error) {
 	if !r.readCache.HasObject(path) {
 		// Read the Object from our S3 bucket into cache
 		buff := &aws.WriteAtBuffer{}
-		downloader := r.getS3Downloader()
+		downloader, err := r.getS3Downloader()
+		if err != nil {
+			return nil, err
+		}
 
 		// The S3 key is the path prefixed with our configured folder for this store, if any
 		s3Folder := r.storeConfig.Get("s3folder")
@@ -103,7 +110,7 @@ func (r *ObjectStoreS3) GetObject(path string) (*obj.Object, error) {
 		}
 
 		// Now try to download the object from S3
-		_, err := downloader.Download(
+		_, err = downloader.Download(
 			buff,
 			&s3.GetObjectInput{
 				Bucket: aws.String(*r.storeConfig.Get("s3bucket")),
@@ -119,6 +126,9 @@ func (r *ObjectStoreS3) GetObject(path string) (*obj.Object, error) {
 			)
 		}
 		no := obj.NewObject()
+		transcoder := xc.NewTranscoder()
+		transcoder.SetDecoderScheme(enc.NewEncodingSchemeBase64())
+		no.SetTranscoder(transcoder)
 		noSerialized := string(buff.Bytes())
 		err = no.Deserialize(&noSerialized)
 		if nil != err {
@@ -142,10 +152,17 @@ func (r ObjectStoreS3) HasObject(path string) (bool, error) {
 
 	// If there's S3 metadata with no error, then there's a Object!
 	// ref: github.com/aws/aws-sdk-go/service/s3/examples_test.go ("HeadObject")
-	awsS3 := r.getS3()
-	_, err := awsS3.HeadObject(&s3.HeadObjectInput{
+	awsS3, err := r.getS3()
+	if err != nil {
+		return false, err
+	}
+	key := path
+	if folder := r.storeConfig.Get("s3folder"); folder != nil && len(*folder) > 0 {
+		key = fmt.Sprintf("%s/%s", *folder, path)
+	}
+	_, err = awsS3.HeadObject(&s3.HeadObjectInput{
 		Bucket: aws.String(*r.storeConfig.Get("s3bucket")),
-		Key:    aws.String(*r.storeConfig.Get("s3folder") + "/" + path),
+		Key:    aws.String(key),
 	},
 	)
 	return nil == err, err
@@ -170,25 +187,37 @@ func (r *ObjectStoreS3) PutObject(path string, object *obj.Object) error {
 // -------------------------------------------------------------------------------------------------
 
 // Get our S3 connection
-func (r ObjectStoreS3) getS3() *s3.S3 {
+func (r *ObjectStoreS3) getS3() (*s3.S3, error) {
 	if nil == r.awsS3 {
+		if r.awsHelper == nil {
+			return nil, fmt.Errorf("ObjectStoreS3 has no AWS helper configured")
+		}
 		sess, err := r.awsHelper.GetSession()
-		if (nil != err) || (nil == sess) {
-			return nil
+		if err != nil {
+			return nil, fmt.Errorf("ObjectStoreS3 failed to create AWS session: %w", err)
+		}
+		if sess == nil {
+			return nil, fmt.Errorf("ObjectStoreS3 AWS helper returned a nil session")
 		}
 		r.awsS3 = s3.New(sess)
 	}
-	return r.awsS3
+	return r.awsS3, nil
 }
 
 // Get our S3 Downloader
-func (r ObjectStoreS3) getS3Downloader() *s3manager.Downloader {
+func (r *ObjectStoreS3) getS3Downloader() (*s3manager.Downloader, error) {
 	if nil == r.awsS3Downloader {
+		if r.awsHelper == nil {
+			return nil, fmt.Errorf("ObjectStoreS3 has no AWS helper configured")
+		}
 		sess, err := r.awsHelper.GetSession()
-		if (nil != err) || (nil == sess) {
-			return nil
+		if err != nil {
+			return nil, fmt.Errorf("ObjectStoreS3 failed to create AWS session: %w", err)
+		}
+		if sess == nil {
+			return nil, fmt.Errorf("ObjectStoreS3 AWS helper returned a nil session")
 		}
 		r.awsS3Downloader = s3manager.NewDownloader(sess)
 	}
-	return r.awsS3Downloader
+	return r.awsS3Downloader, nil
 }

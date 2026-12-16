@@ -35,6 +35,8 @@ import (
 
 	cloud "github.com/DigiStratum/GoLib/Cloud/aws"
 	cfg "github.com/DigiStratum/GoLib/Config"
+	xc "github.com/DigiStratum/GoLib/Data/transcoder"
+	enc "github.com/DigiStratum/GoLib/Data/transcoder/encodingscheme"
 	obj "github.com/DigiStratum/GoLib/Object"
 	objs "github.com/DigiStratum/GoLib/Object/store"
 )
@@ -66,7 +68,7 @@ func (r *ObjectStoreDynamo) Configure(config cfg.ConfigIfc) error {
 
 	// Validate that the config has what we need for AWS Dynamo!
 	requiredConfig := []string{"awsregion", "tablename", "primarykey"}
-	if !(config.HasAll(requiredConfig...)) {
+	if config == nil || !(config.HasAll(requiredConfig...)) {
 		return fmt.Errorf("Incomplete ObjectStoreDynamo configuration provided")
 	}
 	r.storeConfig = config
@@ -74,7 +76,9 @@ func (r *ObjectStoreDynamo) Configure(config cfg.ConfigIfc) error {
 	// Light up our AWS Helper with the region from our configuration data
 	r.awsHelper = cloud.NewAWSHelper()
 	awsHelperConfigKeys := []string{"awsregion"}
-	r.awsHelper.Configure(config.GetSubsetKeys(&awsHelperConfigKeys))
+	if err := r.awsHelper.Configure(config.GetSubsetKeys(&awsHelperConfigKeys)); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -105,7 +109,11 @@ func (r *ObjectStoreDynamo) GetObject(path string) (*obj.Object, error) {
 			Key:       key,
 			TableName: aws.String(*tableName),
 		}
-		result, err := r.awsDynamoDB.GetItem(input)
+		dynamoDB, err := r.getDynamoService()
+		if err != nil {
+			return nil, err
+		}
+		result, err := dynamoDB.GetItem(input)
 		if nil != err {
 			return nil, fmt.Errorf(
 				"ObjectStoreDynamo.GetObject() : DynamoDB.GetItem() : Error: '%s'",
@@ -125,7 +133,12 @@ func (r *ObjectStoreDynamo) GetObject(path string) (*obj.Object, error) {
 		}
 
 		rcObj := obj.NewObject()
-		rcObj.Deserialize(&item.Content)
+		transcoder := xc.NewTranscoder()
+		transcoder.SetDecoderScheme(enc.NewEncodingSchemeBase64())
+		rcObj.SetTranscoder(transcoder)
+		if err := rcObj.Deserialize(&item.Content); err != nil {
+			return nil, fmt.Errorf("ObjectStoreDynamo failed to deserialize item content: %w", err)
+		}
 		r.readCache.PutObject(path, rcObj)
 	}
 	return r.readCache.GetObject(path)
@@ -143,8 +156,7 @@ func (r ObjectStoreDynamo) HasObject(path string) (bool, error) {
 	}
 
 	// TODO: Figure out if Dynamo has this object without necessarily retrieving it
-	var err error
-	return nil == err, err
+	return false, nil
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -166,12 +178,19 @@ func (r *ObjectStoreDynamo) PutObject(path string, object *obj.Object) error {
 // -------------------------------------------------------------------------------------------------
 
 // Get the DynamoDB service session
-func (r *ObjectStoreDynamo) getDynamoService() *dynamodb.DynamoDB {
+func (r *ObjectStoreDynamo) getDynamoService() (*dynamodb.DynamoDB, error) {
 	if nil == r.awsDynamoDB {
-		awsSession, err := r.awsHelper.GetSession()
-		if nil == err {
-			r.awsDynamoDB = dynamodb.New(awsSession)
+		if r.awsHelper == nil {
+			return nil, fmt.Errorf("ObjectStoreDynamo has no AWS helper configured")
 		}
+		awsSession, err := r.awsHelper.GetSession()
+		if err != nil {
+			return nil, fmt.Errorf("ObjectStoreDynamo failed to create AWS session: %w", err)
+		}
+		if awsSession == nil {
+			return nil, fmt.Errorf("ObjectStoreDynamo AWS helper returned a nil session")
+		}
+		r.awsDynamoDB = dynamodb.New(awsSession)
 	}
-	return r.awsDynamoDB
+	return r.awsDynamoDB, nil
 }
