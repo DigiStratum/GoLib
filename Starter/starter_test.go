@@ -5,6 +5,24 @@ import (
 	"testing"
 )
 
+type trackingStartable struct {
+	startCalls int
+	failOnce   bool
+	started    bool
+}
+
+func (r *trackingStartable) AddStartables(...StartableIfc) *Startable { return nil }
+func (r *trackingStartable) Start() error {
+	r.startCalls++
+	if r.failOnce {
+		r.failOnce = false
+		return fmt.Errorf("temporary failure")
+	}
+	r.started = true
+	return nil
+}
+func (r *trackingStartable) IsStarted() bool { return r.started }
+
 // NOTE: This package is DEPRECATED - use Process/startable instead
 
 // Factory Function Tests
@@ -84,6 +102,35 @@ func TestThat_Startable_Start_PropagatesChildError(t *testing.T) {
 	err := sut.Start()
 	if err == nil {
 		t.Error("Expected error from child")
+	}
+	if sut.IsStarted() {
+		t.Error("Parent should remain unstarted after child failure")
+	}
+}
+
+func TestThat_Startable_Start_RetryDoesNotRestartSuccessfulChildren(t *testing.T) {
+	first := &trackingStartable{}
+	second := &trackingStartable{failOnce: true}
+	sut := NewStartable(first, second)
+
+	if err := sut.Start(); err == nil {
+		t.Fatal("Expected first Start to propagate the second child's failure")
+	}
+	if first.startCalls != 1 || second.startCalls != 1 {
+		t.Fatalf("First attempt calls = (%d, %d)", first.startCalls, second.startCalls)
+	}
+	if sut.IsStarted() {
+		t.Fatal("Parent should remain unstarted after a child failure")
+	}
+
+	if err := sut.Start(); err != nil {
+		t.Fatalf("Retry should succeed: %v", err)
+	}
+	if first.startCalls != 1 || second.startCalls != 2 {
+		t.Fatalf("Calls after retry = (%d, %d), want (1, 2)", first.startCalls, second.startCalls)
+	}
+	if !sut.IsStarted() {
+		t.Fatal("Parent should be marked started after successful retry")
 	}
 }
 

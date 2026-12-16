@@ -14,14 +14,14 @@ started.
 type StartableIfc interface {
 	AddStartables(startables ...StartableIfc) *Startable
 	Start() error
-        IsStarted() bool
+	IsStarted() bool
 }
 
 // Exported to support embedding
 type Startable struct {
-	isStarted		bool
-	startables		[]StartableIfc
-	startablesStarted	[]bool
+	isStarted         bool
+	startables        []StartableIfc
+	startablesStarted []bool
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -30,7 +30,7 @@ type Startable struct {
 
 func NewStartable(startables ...StartableIfc) *Startable {
 	s := Startable{
-		startables:		make([]StartableIfc, 0),
+		startables: make([]StartableIfc, 0),
 	}
 	return s.AddStartables(startables...)
 }
@@ -49,18 +49,28 @@ func (r *Startable) AddStartables(startables ...StartableIfc) *Startable {
 // Start everything; nil error indicates success
 func (r *Startable) Start() error {
 	// If we already started successfully, yay!
-	if r.isStarted { return nil }
+	if r.isStarted {
+		return nil
+	}
 
-	// Prepare to capture start states for each of our startables
-	r.startablesStarted = make([]bool, len(r.startables))
+	// Preserve completed child starts when retrying after a later child fails.
+	if len(r.startablesStarted) != len(r.startables) {
+		started := make([]bool, len(r.startables))
+		copy(started, r.startablesStarted)
+		r.startablesStarted = started
+	}
 
 	// For each startable...
 	for i, startable := range r.startables {
 		// If it's already started, yay!
-		if r.startablesStarted[i] { continue }
+		if r.startablesStarted[i] {
+			continue
+		}
 
 		// Try to start it, return error on failure
-		if err := startable.Start(); nil != err { return err }
+		if err := startable.Start(); nil != err {
+			return err
+		}
 
 		// It started, yay! Make a mental note
 		r.startablesStarted[i] = true
@@ -71,6 +81,5 @@ func (r *Startable) Start() error {
 }
 
 func (r *Startable) IsStarted() bool {
-        return r.isStarted
+	return r.isStarted
 }
-
