@@ -65,12 +65,12 @@ func (r *httpHeadersBuilder) Merge(headers HttpHeadersIfc) *httpHeadersBuilder {
 		names := headers.GetNames()
 		if names != nil {
 			for _, name := range *names {
-				// Use Set() to merge provided values with existing, instead of overwriting
+				// Preserve existing values when adding another header set.
 				values := headers.Get(name)
 				if values == nil {
 					continue
 				}
-				r.Set(name, *values...)
+				r.Append(name, *values...)
 			}
 		}
 	}

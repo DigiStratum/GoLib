@@ -312,3 +312,39 @@ func TestThat_HttpHeaders_BuilderAddsMultipleValues(t *testing.T) {
 		return
 	}
 }
+
+func TestHttpHeadersBuilderMergeAppendsAndOverrideReplaces(t *testing.T) {
+	source := NewHttpHeadersBuilder().
+		Set("X-Test", "source-1", "source-2").
+		Set("X-Source-Only", "source").
+		GetHttpHeaders()
+	builder := NewHttpHeadersBuilder().Set("X-Test", "existing")
+
+	merged := builder.Merge(source).GetHttpHeaders()
+	if values := merged.Get("X-Test"); values == nil || len(*values) != 3 ||
+		(*values)[0] != "existing" || (*values)[1] != "source-1" || (*values)[2] != "source-2" {
+		t.Fatalf("Merge() values = %v, want existing and both source values", values)
+	}
+
+	overridden := builder.Override(source).GetHttpHeaders()
+	if values := overridden.Get("X-Test"); values == nil || len(*values) != 2 ||
+		(*values)[0] != "source-1" || (*values)[1] != "source-2" {
+		t.Fatalf("Override() values = %v, want only source values", values)
+	}
+}
+
+func TestHttpHeadersGetBuilderCreatesIndependentCopy(t *testing.T) {
+	headers := NewHttpHeadersBuilder().Set("X-Test", "original").GetHttpHeaders()
+	headers.GetBuilder().Set("X-Test", "changed").Set("X-New", "value")
+
+	if values := headers.Get("X-Test"); values == nil || len(*values) != 1 || (*values)[0] != "original" {
+		t.Fatalf("original header was mutated through builder: %v", values)
+	}
+	if headers.Has("X-New") {
+		t.Fatal("builder additions unexpectedly changed the original headers")
+	}
+	var nilHeaders *httpHeaders
+	if nilHeaders.GetBuilder() != nil {
+		t.Fatal("GetBuilder() on nil headers should return nil")
+	}
+}

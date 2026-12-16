@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	obj "github.com/DigiStratum/GoLib/Object"
+	ver "github.com/DigiStratum/GoLib/Version"
 
 	. "github.com/DigiStratum/GoLib/Testing"
 )
@@ -358,6 +359,16 @@ func TestThat_HttpResponse_GetBody_ReturnsCorrectStringData(t *testing.T) {
 	}
 }
 
+func TestHttpResponseBodyGettersReturnNilWhenUnset(t *testing.T) {
+	response := &httpResponse{}
+	if response.GetBinBody() != nil {
+		t.Fatal("GetBinBody() should return nil for an unset body")
+	}
+	if response.GetBody() != nil {
+		t.Fatal("GetBody() should return nil for an unset body")
+	}
+}
+
 // Builder Test
 
 func TestThat_HttpResponse_BuilderCreatesCompleteResponse(t *testing.T) {
@@ -403,5 +414,32 @@ func TestThat_HttpResponse_BuilderCreatesCompleteResponse(t *testing.T) {
 	}
 	if !ExpectString("/resource/123", (*actual)[0], t) {
 		return
+	}
+}
+
+func TestHttpResponseBuilderSupportsBinaryBodyAndProtocolVersion(t *testing.T) {
+	binaryBody := []byte{0, 1, 2, 255}
+	version := ver.NewMajorMinor("2.0")
+	response := NewHttpResponseBuilder().
+		SetStatus(STATUS_OK).
+		SetBinBody(&binaryBody).
+		SetProtocolVersion(version).
+		GetHttpResponse()
+
+	if response.GetProtocolVersion().GetVersion() != "2.0" {
+		t.Fatal("response protocol version was not preserved")
+	}
+	if body := response.GetBinBody(); body == nil || len(*body) != len(binaryBody) ||
+		(*body)[3] != 255 {
+		t.Fatalf("binary response body = %v", body)
+	}
+
+	replacement := "replacement"
+	rebuilt := response.GetBuilder().SetBody(&replacement).GetHttpResponse()
+	if body := rebuilt.GetBody(); body == nil || *body != replacement {
+		t.Fatalf("rebuilt response body = %v", body)
+	}
+	if body := response.GetBody(); body == nil || len(*body) != len(binaryBody) {
+		t.Fatal("modifying the response builder changed the original response")
 	}
 }

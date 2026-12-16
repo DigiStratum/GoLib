@@ -18,7 +18,9 @@ import (
 	"fmt"
 	"io"
 	gohttp "net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	cfg "github.com/DigiStratum/GoLib/Config"
@@ -144,6 +146,7 @@ func (r *HttpClient) GetRequestResponse(httpRequest HttpRequestIfc) (*httpRespon
 	if err != nil {
 		return nil, err
 	}
+	defer response.Body.Close()
 
 	// Transform the Response structure
 	httpResponse, err := r.toHttpResponse(response)
@@ -153,10 +156,27 @@ func (r *HttpClient) GetRequestResponse(httpRequest HttpRequestIfc) (*httpRespon
 
 // Data transform from our own HttpRequestIfc to Go net/http::Request
 func (r *HttpClient) fromHttpRequest(httpRequest HttpRequestIfc) (*gohttp.Request, error) {
+	var body io.Reader
+	if requestBody := httpRequest.GetBody(); requestBody != nil {
+		body = strings.NewReader(*requestBody)
+	} else if requestBody := httpRequest.GetBodyData(); requestBody != nil {
+		formData := make(url.Values)
+		if names := requestBody.GetNames(); names != nil {
+			for _, name := range *names {
+				if values := requestBody.Get(name); values != nil {
+					for _, value := range *values {
+						formData.Add(name, value)
+					}
+				}
+			}
+		}
+		body = strings.NewReader(formData.Encode())
+	}
+
 	request, err := gohttp.NewRequest(
 		httpRequest.GetMethod().ToString(),
 		httpRequest.GetURL(),
-		nil,
+		body,
 	)
 	if err != nil {
 		return nil, err
@@ -170,7 +190,13 @@ func (r *HttpClient) fromHttpRequest(httpRequest HttpRequestIfc) (*gohttp.Reques
 		if headerValues == nil {
 			continue
 		}
-		request.Header.Add(headerName, (*headerValues)[0])
+		for _, headerValue := range *headerValues {
+			request.Header.Add(headerName, headerValue)
+		}
+	}
+	if httpRequest.GetBody() == nil && httpRequest.GetBodyData() != nil &&
+		request.Header.Get("Content-Type") == "" {
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 
 	return request, nil
@@ -190,41 +216,37 @@ func (r *HttpClient) toHttpResponse(response *gohttp.Response) (*httpResponse, e
 	httpResponseHeadersBuilder := NewHttpHeadersBuilder()
 	for name, values := range response.Header {
 		for _, value := range values {
-			httpResponseHeadersBuilder.Set(name, value)
+			httpResponseHeadersBuilder.Append(name, value)
 		}
 	}
 	httpResponseBuilder.SetHeaders(httpResponseHeadersBuilder.GetHttpHeaders())
 
-	// Transform response body
-	if response.ContentLength > 0 {
-		// Don't just allow any response size to consume all available memory!
-		if response.ContentLength > (int64(r.maxBodyLenKb) * 1024) {
-			return nil, fmt.Errorf(
-				"Response body length (%d) > max (%dKB)",
-				response.ContentLength,
-				r.maxBodyLenKb,
-			)
-		}
-
-		readbuf := make([]byte, 65536)
-		bodybuf := make([]byte, response.ContentLength)
-		var err error
-		var readlen int
-		var pos int64
-		for ; pos < response.ContentLength; pos += int64(readlen) {
-			readlen, err = response.Body.Read(bodybuf)
-			// EOF means we're done. readlen *should* never be
-			// 0, but trap just in case to prevent perpetual loop
-			if (err == io.EOF) || (readlen == 0) {
-				break
-			}
-			if err != nil {
-				return nil, err
-			}
-			copy(bodybuf[pos:], readbuf[0:readlen-1])
-		}
-		httpResponseBuilder.SetBinBody(&bodybuf)
+	// Bound reads even when the response uses streaming transfer encoding.
+	const maxInt64 = int64(^uint64(0) >> 1)
+	maxBodyLenKb := int64(r.maxBodyLenKb)
+	if maxBodyLenKb < 0 || maxBodyLenKb > (maxInt64-1)/1024 {
+		return nil, fmt.Errorf("Invalid maximum response body size: %dKB", r.maxBodyLenKb)
 	}
+	maxBodyLen := maxBodyLenKb * 1024
+	if response.ContentLength > maxBodyLen {
+		return nil, fmt.Errorf(
+			"Response body length (%d) > max (%dKB)",
+			response.ContentLength,
+			r.maxBodyLenKb,
+		)
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxBodyLen+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(body)) > maxBodyLen {
+		return nil, fmt.Errorf(
+			"Response body length (%d) > max (%dKB)",
+			len(body),
+			r.maxBodyLenKb,
+		)
+	}
+	httpResponseBuilder.SetBinBody(&body)
 
 	return httpResponseBuilder.GetHttpResponse(), nil
 }

@@ -213,3 +213,31 @@ func TestThat_HttpRequest_Builder_CreatesCompleteRequest(t *testing.T) {
 		return
 	}
 }
+
+func TestHttpRequestBuilderPreservesPathParametersAndBodyData(t *testing.T) {
+	pathParameters := metadata.NewMetadataBuilder().Set("userId", "42").GetMetadata()
+	bodyData := NewHttpRequestBodyBuilder().Set("tag", "one", "two").GetHttpRequestBody()
+	request := NewHttpRequestBuilder(METHOD_POST, "https://example.test/items").
+		SetQueryString("page=2").
+		SetBodyData(bodyData).
+		GetHttpRequest()
+	request.SetPathParameters(pathParameters)
+
+	if value := request.GetPathParameters().Get("userId"); value == nil || *value != "42" {
+		t.Fatal("request did not preserve path parameters")
+	}
+	if request.GetBodyData() != bodyData {
+		t.Fatal("request did not preserve body data")
+	}
+	if request.GetQueryString() != "page=2" {
+		t.Fatalf("query string = %q", request.GetQueryString())
+	}
+
+	rebuilt := request.GetBuilder().GetHttpRequest()
+	if value := rebuilt.GetPathParameters().Get("userId"); value == nil || *value != "42" {
+		t.Fatal("request builder copy lost path parameters")
+	}
+	if rebuilt.GetBodyData() != bodyData {
+		t.Fatal("request builder copy lost body data")
+	}
+}

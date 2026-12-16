@@ -162,6 +162,7 @@ func (r *httpRequest) GetBuilder() *httpRequestBuilder {
 		r.url.String(),
 	).
 		SetQueryParameters(r.queryParams).
+		SetPathParameters(r.pathParams).
 		SetHeaders(r.headers).
 		SetBody(r.body).
 		SetBodyData(r.bodyData).

@@ -74,6 +74,16 @@ func TestThat_RequestContext_GetSetModuleId_Works(t *testing.T) {
 	ExpectString("module-abc", actual, t)
 }
 
+func TestThat_RequestContext_GetSetIdentity_Works(t *testing.T) {
+	ctx := NewRequestContext()
+	identity := struct{ UserID string }{UserID: "user-42"}
+	ctx.SetIdentity(identity)
+
+	if actual := ctx.GetIdentity(); actual != identity {
+		t.Fatalf("identity = %v, want %v", actual, identity)
+	}
+}
+
 func TestThat_HttpRequest_GetContext_ReturnsNonNilLazily(t *testing.T) {
 	// Setup
 	request := NewHttpRequestBuilder(METHOD_GET, "http://example.com/test").GetHttpRequest()

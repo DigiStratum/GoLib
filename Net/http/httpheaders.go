@@ -163,7 +163,10 @@ func (r *httpHeaders) GetBuilder() *httpHeadersBuilder {
 		return nil
 	}
 	builder := NewHttpHeadersBuilder()
-	builderHeaders := *r // Dereference ourselves to get a deep copy
-	builder.headers = &builderHeaders
+	builderHeaders := make(httpHeadersData, len(r.headers))
+	for name, values := range r.headers {
+		builderHeaders[name] = append([]string(nil), values...)
+	}
+	builder.headers = &httpHeaders{headers: builderHeaders}
 	return builder
 }

@@ -72,6 +72,16 @@ func TestThat_HttpRequestBodyBuilder_NewHttpRequestBodyBuilderFromRequest_Handle
 	}
 }
 
+func TestThat_HttpRequestBodyBuilder_NewHttpRequestBodyBuilderFromRequest_ReturnsNilForMalformedForm(t *testing.T) {
+	request := &http.Request{
+		Method: "POST",
+		URL:    &url.URL{RawQuery: "value=%zz"},
+	}
+	if builder := NewHttpRequestBodyBuilderFromRequest(request); builder != nil {
+		t.Fatal("expected nil builder for malformed form data")
+	}
+}
+
 func TestThat_HttpRequestBodyBuilder_NewHttpRequestBodyBuilderFromRequest_ProcessesFormData(t *testing.T) {
 	// Setup
 	formData := map[string][]string{
