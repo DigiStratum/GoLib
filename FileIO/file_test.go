@@ -1,6 +1,7 @@
 package fileio
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -226,4 +227,90 @@ func TestThat_File_GetSys_Returns_Something_ForGoodFileDir(t *testing.T) {
 	// Verify
 	ExpectNoError(err, t)
 	ExpectNonNil(actual, t)
+}
+
+func TestThat_File_ReadWriteCopyRenameAndDelete_Work(t *testing.T) {
+	tempDir := t.TempDir()
+	path := filepath.Join(tempDir, TEST_FILE)
+	sut := File(path)
+
+	ExpectString(TEST_FILE, sut.GetBasename(), t)
+	absBasename, err := sut.GetAbsBasename()
+	ExpectNoError(err, t)
+	ExpectString(TEST_FILE, *absBasename, t)
+
+	if err := sut.Create(); err != nil {
+		t.Fatal(err)
+	}
+	ExpectTrue(sut.Exists(), t)
+
+	content := "first contents"
+	if err := sut.WriteString(&content); err != nil {
+		t.Fatal(err)
+	}
+	readString, err := sut.ReadString()
+	ExpectNoError(err, t)
+	ExpectString(content, *readString, t)
+
+	bytes := []byte{0, 1, 2, 255}
+	if err := sut.WriteBytes(&bytes); err != nil {
+		t.Fatal(err)
+	}
+	readBytes, err := sut.ReadBytes()
+	ExpectNoError(err, t)
+	ExpectInt(len(bytes), len(*readBytes), t)
+	for i := range bytes {
+		ExpectInt(int(bytes[i]), int((*readBytes)[i]), t)
+	}
+
+	fileDestination := File(filepath.Join(tempDir, "copy.txt"))
+	if err := fileDestination.Create(); err != nil {
+		t.Fatal(err)
+	}
+	if err := sut.CopyTo(fileDestination.GetPath()); err != nil {
+		t.Fatal(err)
+	}
+	copiedBytes, err := os.ReadFile(fileDestination.GetPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ExpectInt(len(bytes), len(copiedBytes), t)
+
+	dirDestination := filepath.Join(tempDir, "destination")
+	if err := os.Mkdir(dirDestination, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := sut.CopyTo(dirDestination); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dirDestination, TEST_FILE)); err != nil {
+		t.Fatal(err)
+	}
+
+	renamedPath := filepath.Join(tempDir, "renamed.txt")
+	if err := sut.Rename(renamedPath); err != nil {
+		t.Fatal(err)
+	}
+	ExpectString(renamedPath, sut.GetPath(), t)
+	ExpectTrue(sut.Exists(), t)
+	if err := sut.Delete(); err != nil {
+		t.Fatal(err)
+	}
+	ExpectFalse(sut.Exists(), t)
+}
+
+func TestThat_File_CopyTo_ReturnsErrorForInvalidSourceOrDestination(t *testing.T) {
+	tempDir := t.TempDir()
+	if err := File(filepath.Join(tempDir, "source.txt")).CopyTo(tempDir); err == nil {
+		t.Fatal("expected an error for a missing source file")
+	}
+
+	sourcePath := filepath.Join(tempDir, "source.txt")
+	content := "source"
+	if err := File(sourcePath).WriteString(&content); err != nil {
+		t.Fatal(err)
+	}
+	if err := File(sourcePath).CopyTo(filepath.Join(tempDir, "missing-destination")); err == nil {
+		t.Fatal("expected an error for a missing destination")
+	}
 }

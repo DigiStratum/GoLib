@@ -129,7 +129,7 @@ func (r *HashMap) Size() int {
 
 // Merge some additional data on top of our own
 func (r *HashMap) Merge(mergeHash HashMapIfc) {
-	if nil == r {
+	if nil == r || nil == mergeHash {
 		return
 	}
 	r.mutex.Lock()

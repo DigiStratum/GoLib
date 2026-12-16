@@ -30,6 +30,13 @@ func waitSecondBoundary() {
 	}
 }
 
+func waitForCacheCount(sut *Cache, count int) {
+	deadline := time.Now().Add(time.Second)
+	for sut.Count() != count && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestThat_Cache_SetTimeSource_SetsTimeSource_WhenNonNil(t *testing.T) {
 	// Setup
 	sut := NewCache()
@@ -327,6 +334,7 @@ func TestThat_Cache_Set_CausesPruning_WhenBothOverLimit(t *testing.T) {
 	expectedKey := fmt.Sprintf("key%d", countLimit)
 	expectedContent := "12345678901234567890" // Items will be size 20+
 	sut.Set(expectedKey, expectedContent)
+	waitForCacheCount(sut, countLimit-2)
 	ExpectTrue(sut.Has(expectedKey), t)
 	res := sut.Get(expectedKey)
 	ExpectNonNil(res, t)

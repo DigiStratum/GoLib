@@ -47,6 +47,17 @@ func TestThat_Config_MergeConfig_AddsSome_WhenProvidedPopulatedConfig(t *testing
 	ExpectInt(numKeys+1, sut.Size(), t)
 }
 
+func TestThat_Config_MergeConfig_ChangesNothing_WhenProvidedNilConfig(t *testing.T) {
+	sut := NewConfig()
+	sut.Set("existing", "value")
+
+	sut.MergeConfig(nil)
+
+	ExpectInt(1, sut.Size(), t)
+	value := sut.Get("existing")
+	ExpectString("value", *value, t)
+}
+
 func TestThat_Config_GetSubsetConfig_ReturnsPopulatedConfig_WhenProvidedGoodPrefix(t *testing.T) {
 	// Setup
 	sut := NewConfig()
@@ -111,6 +122,21 @@ func TestThat_Config_GetInverseSubsetConfig_ReturnsEmptyConfig_WhenProvidedBadPr
 	ExpectInt(numKeys+1, subCfg.Size(), t)
 }
 
+func TestThat_Config_GetSubsetKeys_ReturnsOnlyMatchingKeys(t *testing.T) {
+	sut := NewConfig()
+	sut.Set("one", "1")
+	sut.Set("two", "2")
+	keys := []string{"two", "missing"}
+
+	subset := sut.GetSubsetKeys(&keys)
+
+	ExpectInt(1, subset.Size(), t)
+	value := subset.Get("two")
+	ExpectNonNil(value, t)
+	ExpectString("2", *value, t)
+	ExpectFalse(subset.Has("one"), t)
+}
+
 func TestThat_Config_DereferenceString_ChangesNothing_WhenProvidedSimpleString(t *testing.T) {
 	// Setup
 	sut := NewConfig()
@@ -135,6 +161,16 @@ func TestThat_Config_DereferenceString_SubstitutesValues_WhenProvidedStringWithK
 
 	// Verify
 	ExpectString("--v1--v2--", *res, t)
+}
+
+func TestThat_Config_DereferenceString_LeavesUnknownKeysAndRejectsUnmatchedMarkers(t *testing.T) {
+	sut := NewConfig()
+	result := sut.DereferenceString("before %unknown% after")
+	ExpectNonNil(result, t)
+	ExpectString("before %unknown% after", *result, t)
+
+	result = sut.DereferenceString("before %unclosed")
+	ExpectNil(result, t)
 }
 
 func TestThat_Config_DereferenceString_SubstitutesEnvironmentVariables(t *testing.T) {
@@ -363,6 +399,20 @@ func TestThat_Config_DereferenceLoop_SubstitutesAllValuesInOurConfig_WhenProvide
 		key := sut.Get(fmt.Sprintf("key%d", k))
 		ExpectString(fmt.Sprintf("---value%d---", k), *key, t)
 	}
+}
+
+func TestThat_Config_DereferenceLoop_EnforcesMaximumReferenceDepth(t *testing.T) {
+	sut := NewConfig()
+	sut.Set("value", "%ref0%")
+	references := NewConfig()
+	for i := 0; i < MAX_REFERENCE_DEPTH; i++ {
+		references.Set(fmt.Sprintf("ref%d", i), fmt.Sprintf("%%ref%d%%", i+1))
+	}
+	references.Set(fmt.Sprintf("ref%d", MAX_REFERENCE_DEPTH), "resolved")
+
+	ExpectFalse(sut.DereferenceLoop(MAX_REFERENCE_DEPTH+1, references), t)
+	value := sut.Get("value")
+	ExpectString(fmt.Sprintf("%%ref%d%%", MAX_REFERENCE_DEPTH), *value, t)
 }
 
 func TestThat_Config_getReferenceKeysFromString_ReturnsExpectedKeys_WhenProvidedStringWithReferenceKeys(t *testing.T) {

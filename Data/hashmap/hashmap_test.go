@@ -13,11 +13,22 @@ allow the state to be modified directly by an outside party.
 */
 
 import (
+	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
+	log "github.com/DigiStratum/GoLib/Logger"
 	. "github.com/DigiStratum/GoLib/Testing"
 )
+
+type hashMapTestLogWriter struct {
+	messages []string
+}
+
+func (r *hashMapTestLogWriter) Log(format string, a ...interface{}) {
+	r.messages = append(r.messages, fmt.Sprintf(format, a...))
+}
 
 func TestThat_HashMap_NewHashMap_ReturnsEmptyHashMap(t *testing.T) {
 	// Setup
@@ -146,6 +157,16 @@ func TestThat_HashMap_NewHashMapFromJsonFile_ReturnsError_ForMissingJson(t *test
 	// Verify
 	ExpectNil(sut, t)
 	ExpectNonNil(err, t)
+}
+
+func TestThat_HashMap_LoadFromJson_ReturnsError_ForNilReceiver(t *testing.T) {
+	var sut *HashMap
+	if err := sut.LoadFromJsonString(nil); err == nil {
+		t.Fatal("expected loading JSON into a nil receiver to fail")
+	}
+	if err := sut.LoadFromJsonFile("unused.json"); err == nil {
+		t.Fatal("expected loading a JSON file into a nil receiver to fail")
+	}
 }
 
 func TestThat_HashMap_LoadFromJsonString_PopulatesMap_ForPopulatedJson(t *testing.T) {
@@ -337,6 +358,18 @@ func TestThat_HashMap_Merge_DoesNothing_WhenNilForNonEmptySet(t *testing.T) {
 	sut.Merge(other)
 }
 
+func TestThat_HashMap_Merge_DoesNothing_WhenSourceIsNil(t *testing.T) {
+	sut := NewHashMap()
+	sut.Set("existing", "value")
+	var source HashMapIfc
+
+	sut.Merge(source)
+
+	ExpectInt(1, sut.Size(), t)
+	value := sut.Get("existing")
+	ExpectString("value", *value, t)
+}
+
 func TestThat_HashMap_Set_DoesNothing_WhenNil(t *testing.T) {
 	// Setup
 	//defer ExpectPanic(t)
@@ -425,6 +458,101 @@ func TestThat_HashMap_GetInt64_ReturnsNil_ForUnsetKey(t *testing.T) {
 
 	// Verify
 	ExpectNil(actual, t)
+}
+
+func TestThat_HashMap_GetBool_HandlesSupportedAndInvalidValues(t *testing.T) {
+	sut := NewHashMap()
+	for _, value := range []string{"true", "TRUE", "t", "T", "1", "on", "ON", "yes", "YES", "-3"} {
+		sut.Set("value", value)
+		ExpectBool(true, sut.GetBool("value"), t)
+	}
+	for _, value := range []string{"false", "off", "no", "0", "invalid"} {
+		sut.Set("value", value)
+		ExpectBool(false, sut.GetBool("value"), t)
+	}
+	ExpectBool(false, sut.GetBool("missing"), t)
+}
+
+func TestThat_HashMap_GetMissingAndGetSubset_ReturnOnlyRequestedKeys(t *testing.T) {
+	sut := NewHashMap()
+	sut.Set("one", "1")
+	sut.Set("two", "2")
+	keys := []string{"one", "missing", "two"}
+
+	missing := sut.GetMissing(&keys)
+	ExpectInt(1, len(*missing), t)
+	ExpectString("missing", (*missing)[0], t)
+
+	subsetKeys := []string{"two", "missing"}
+	subset := sut.GetSubset(&subsetKeys)
+	ExpectInt(1, subset.Size(), t)
+	value := subset.Get("two")
+	ExpectNonNil(value, t)
+	ExpectString("2", *value, t)
+
+	emptySubset := sut.GetSubset(nil)
+	ExpectTrue(emptySubset.IsEmpty(), t)
+}
+
+func TestThat_HashMap_DropMethodsRemoveRequestedValues(t *testing.T) {
+	sut := NewHashMap()
+	sut.Set("one", "1")
+	sut.Set("two", "2")
+	sut.Set("three", "3")
+
+	sut.Drop("one")
+	ExpectFalse(sut.Has("one"), t)
+	sut.Drop("missing")
+
+	keys := []string{"two", "missing"}
+	sut.DropSet(&keys)
+	ExpectFalse(sut.Has("two"), t)
+	ExpectTrue(sut.Has("three"), t)
+	sut.DropSet(nil)
+
+	sut.DropAll()
+	ExpectTrue(sut.IsEmpty(), t)
+}
+
+func TestThat_HashMap_MarshalJSONAndUnmarshalJSON_RoundTripValues(t *testing.T) {
+	sut := NewHashMap()
+	sut.Set("quoted", `value "with quotes"`)
+	sut.Set("line", "first\nsecond")
+
+	encoded, err := json.Marshal(sut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := NewHashMap()
+	if err := json.Unmarshal(encoded, restored); err != nil {
+		t.Fatal(err)
+	}
+	ExpectInt(sut.Size(), restored.Size(), t)
+	for _, key := range sut.GetKeys() {
+		actual := restored.Get(key)
+		ExpectNonNil(actual, t)
+		ExpectString(*sut.Get(key), *actual, t)
+	}
+}
+
+func TestThat_HashMap_ToLog_WritesEntriesWhenLoggerIsProvided(t *testing.T) {
+	sut := NewHashMap()
+	sut.Set("one", "first")
+	sut.Set("two", "second")
+
+	var nilLogger log.LoggerIfc
+	sut.ToLog(nilLogger, log.INFO, "settings")
+
+	writer := &hashMapTestLogWriter{}
+	logger := log.NewLogger("test").SetLogWriter(writer).LogTimestamp(false)
+	sut.ToLog(logger, log.INFO, "settings")
+
+	output := strings.Join(writer.messages, "\n")
+	for _, expected := range []string{`"settings": {`, `"one": "first"`, `"two": "second"`, "}"} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("log output %q does not contain %q", output, expected)
+		}
+	}
 }
 
 func TestThat_HashMap_GetKeys_ReturnsNothing_ForEmptyMap(t *testing.T) {

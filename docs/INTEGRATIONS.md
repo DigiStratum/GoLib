@@ -114,6 +114,29 @@ type CacheIfc interface {
 
 ### Config Interface
 
+The `Config` package retains its HashMap-based `ConfigIfc` API for existing integrations and also
+provides a structured `DataValue` API through `StructuredConfig`. Use the adapter when configuration
+values need nested objects, arrays, typed values, or selector-based dereferencing:
+
+```go
+import (
+    cfg "github.com/DigiStratum/GoLib/Config"
+    "github.com/DigiStratum/GoLib/Data"
+)
+
+structured := cfg.NewStructuredConfig()
+structured.PrepareObject().
+    SetObjectProperty("profile", data.NewObject().
+        SetObjectProperty("name", data.NewString("Ada"))).
+    SetObjectProperty("greeting", data.NewString("Hello %profile.name%"))
+structured.Dereference()
+```
+
+`StructuredConfig` also supports `SetMaxDepth`, custom delimiters, `MergeConfig`, and
+`CloneConfig`. `Configurable` consumers can use `ConfigureData` and structured `ConfigItem`
+callbacks (`SetDataDefault`, `ValidateDataWith`, and `CaptureDataWith`) while the existing
+string-based APIs remain available.
+
 ```go
 type ConfigIfc interface {
     hashmap.HashMapIfc

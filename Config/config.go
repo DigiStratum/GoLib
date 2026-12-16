@@ -3,12 +3,9 @@ package config
 
 /*
 
-DEPRECATED - See GoLib/Data/config replacement
-
-This Config class extends (embeds) our own HashMap with additional capabilities specific to the
-needs of managing simple configuration data for our purposes. You can load configuration data from
-JSON files, Get/Set individual configuration values, merge additional configuration data in, and
-more.
+This Config class extends a HashMap with structured DataValue support, while retaining the
+string-key helpers used by existing GoLib integrations. Configuration data can be loaded from JSON,
+merged, and dereferenced across objects, arrays, and other Config values.
 
 JSON Config data may only be in the form of an object with named properties with string values. We
 generally pass around JSON strings as a pointer whenever we can to avoid copying potentially large
@@ -33,7 +30,6 @@ TODO:
  * Add support for non-string values, including nested objects, to break name=value pair limits
  * Add "configurator" Interface/boilerplate implementation(s) to fetch Config from various sources
  * Allow override for MAX_REFERENCE_DEPTH and reduce the default. By a lot.
- * Extend Data/DataValue instead of Data/hashmap
 */
 
 import (
@@ -42,12 +38,16 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/DigiStratum/GoLib/Data"
 	"github.com/DigiStratum/GoLib/Data/hashmap"
 )
 
 // Prevent runaway processes with absurd boundaries with an absolute maximum on loop count
 const MAX_REFERENCE_DEPTH = 100
 const MAX_CONFIG_VALUE_LEN = 1024
+const DEFAULT_CONFIG_REFERENCE_DEPTH = 10
+const DEFAULT_CONFIG_REFERENCE_DELIMITER_OPENER byte = '%'
+const DEFAULT_CONFIG_REFERENCE_DELIMITER_CLOSER byte = '%'
 
 type ConfigIfc interface {
 	// ref: https://www.geeksforgeeks.org/embedding-interfaces-in-golang/
@@ -64,14 +64,36 @@ type ConfigIfc interface {
 	//Validate(required, optional *[]string) *Config
 }
 
+type StructuredConfigIfc interface {
+	data.DataValueIfc
+	GetDataValue() *data.DataValue
+	SetMaxDepth(max int) *StructuredConfig
+	SetDelimiters(opener, closer byte) *StructuredConfig
+	DereferenceString(str string) (*string, int)
+	Dereference(referenceConfigs ...StructuredConfigIfc) int
+	MergeConfig(config StructuredConfigIfc) *StructuredConfig
+	CloneConfig() *StructuredConfig
+}
+
 // Config embeds a HashMap so that we can extend it
 type Config struct {
 	*hashmap.HashMap
+	*data.DataValue
+
+	refDepthMax    int
+	refDelimOpener byte
+	refDelimCloser byte
 }
 
 // Factory Functions
 func NewConfig() *Config {
-	return &Config{HashMap: hashmap.NewHashMap()}
+	return &Config{
+		HashMap:        hashmap.NewHashMap(),
+		DataValue:      data.NewDataValue(),
+		refDepthMax:    DEFAULT_CONFIG_REFERENCE_DEPTH,
+		refDelimOpener: DEFAULT_CONFIG_REFERENCE_DELIMITER_OPENER,
+		refDelimCloser: DEFAULT_CONFIG_REFERENCE_DELIMITER_CLOSER,
+	}
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -80,7 +102,11 @@ func NewConfig() *Config {
 
 // Merge configuration data
 func (r *Config) MergeConfig(mergeCfg ConfigIfc) *Config {
+	if r == nil || mergeCfg == nil {
+		return r
+	}
 	r.HashMap.Merge(mergeCfg)
+	r.mergeDataValue(mergeCfg)
 	return r
 }
 
@@ -92,7 +118,7 @@ func (r Config) GetSubsetConfig(prefix string) *Config {
 
 // Get configuration datum matching the specified keys, returned as a new Config pointer
 func (r Config) GetSubsetKeys(keys *[]string) *Config {
-	return &Config{HashMap: r.HashMap.GetSubset(keys)}
+	return r.subsetKeys(keys)
 }
 
 // Get configuration datum whose keys DO NOT begin with the prefix...
@@ -135,7 +161,7 @@ func (r *Config) Dereference(referenceConfig ConfigIfc) int {
 	}
 	subs := 0
 	// For each of our key/value pairs...
-	it := r.GetIterator()
+	it := r.HashMap.GetIterator()
 	for kvpi := it(); nil != kvpi; kvpi = it() {
 		kvp, ok := kvpi.(*hashmap.KeyValuePair)
 		if !ok {
@@ -215,25 +241,25 @@ func (r *Config) Validate(required, optional *[]string) *Config {
 // Return the matches if keepMatches, else return the NON-matches
 func (r Config) getSubset(prefix string, keepMatches bool) *Config {
 	res := NewConfig()
-	it := r.GetIterator()
-	for kvpi := it(); nil != kvpi; kvpi = it() {
-		kvp, ok := kvpi.(*hashmap.KeyValuePair)
-		if !ok {
-			continue
-		} // TODO: Error/Warning warranted?
-
-		matches := strings.HasPrefix(kvp.Key, prefix)
+	for _, key := range r.GetKeys() {
+		matches := strings.HasPrefix(key, prefix)
 		if matches {
 			if !keepMatches {
 				continue
 			}
-			strippedKey := kvp.Key[len(prefix):]
-			res.Set(strippedKey, kvp.Value)
+			resKey := key[len(prefix):]
+			res.setSubsetValue(resKey, r.topLevelDataValue(key))
+			if value := r.HashMap.Get(key); value != nil {
+				res.Set(resKey, *value)
+			}
 		} else {
 			if keepMatches {
 				continue
 			}
-			res.Set(kvp.Key, kvp.Value)
+			res.setSubsetValue(key, r.topLevelDataValue(key))
+			if value := r.HashMap.Get(key); value != nil {
+				res.Set(key, *value)
+			}
 		}
 	}
 	return res
@@ -274,6 +300,11 @@ func (r Config) getReferenceKeysFromString(str string) ([]string, error) {
 }
 
 func dereferenceEnvironmentVariables(str string) string {
+	result, _ := dereferenceEnvironmentVariablesWithCount(str)
+	return result
+}
+
+func dereferenceEnvironmentVariablesWithCount(str string) (string, int) {
 	limit := 0
 	for position := 0; position < MAX_CONFIG_VALUE_LEN && limit < len(str); position++ {
 		_, size := utf8.DecodeRuneInString(str[limit:])
@@ -283,10 +314,11 @@ func dereferenceEnvironmentVariables(str string) string {
 	remainder := str[limit:]
 
 	if !strings.ContainsRune(prefix, '$') {
-		return str
+		return str, 0
 	}
 
 	var result strings.Builder
+	subs := 0
 	for {
 		start := strings.IndexByte(prefix, '$')
 		if start < 0 {
@@ -305,11 +337,12 @@ func dereferenceEnvironmentVariables(str string) string {
 		name := prefix[start+1 : end]
 		if envValue, ok := os.LookupEnv(name); ok {
 			result.WriteString(envValue)
+			subs++
 		} else {
 			result.WriteString(prefix[start : end+1])
 		}
 		prefix = prefix[end+1:]
 	}
 	result.WriteString(remainder)
-	return result.String()
+	return result.String(), subs
 }

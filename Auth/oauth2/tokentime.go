@@ -64,5 +64,5 @@ func (r *tokenTime) ExpiresIn(expiresAt *chrono.TimeStamp) int64 {
 }
 
 func (r *tokenTime) IsExpired(expiresAt *chrono.TimeStamp) bool {
-	return expiresAt.Diff(r.Now()) == 0
+	return expiresAt.Diff(r.Now()) <= 0
 }
